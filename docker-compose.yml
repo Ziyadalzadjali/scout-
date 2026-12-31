@@ -12,7 +12,7 @@ services:
     image: property-scout:local
     command: ["sh", "-c", "node tools/migrate.cjs && node tools/seed.cjs"]
     env_file: [{ path: .env, required: false }]
-    environment: &db { DATABASE_URL: "postgresql://scout:${POSTGRES_PASSWORD:-scout_dev}@db:5432/scout" }
+    environment: &db { DATABASE_URL: "postgresql://scout:${POSTGRES_PASSWORD:-scout_dev}@db:5432/scout", SCOUT_DEMO_MODE: "${SCOUT_DEMO_MODE:-false}" }
     healthcheck: { disable: true }
     depends_on: { db: { condition: service_healthy } }
   app:
