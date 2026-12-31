@@ -1,0 +1,24 @@
+import { randomBytes, scrypt as _scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
+import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
+import { schema as s, type Db } from "./db/client";
+import { sha256 } from "./url";
+export type Role = "admin" | "analyst" | "viewer"; export type AuthUser = { id: string; email: string; name: string; role: Role };
+export const SESSION_COOKIE = "scout_session"; export const SESSION_DAYS = 14; const RANK: Record<Role, number> = { viewer: 0, analyst: 1, admin: 2 }; export const atLeast = (u: { role: Role }, r: Role) => RANK[u.role] >= RANK[r];
+const scrypt = (p: string, salt: Buffer, o: ScryptOptions) => new Promise<Buffer>((ok, no) => _scrypt(p, salt, 64, o, (e, k) => (e ? no(e) : ok(k)))); const P = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+export async function hashPassword(pw: string) { const salt = randomBytes(16); return `scrypt$${P.N}$${P.r}$${P.p}$${salt.toString("base64")}$${(await scrypt(pw.normalize("NFKC"), salt, P)).toString("base64")}`; }
+export async function verifyPassword(pw: string, stored: string) { const [k, N, r, p, salt, hash] = stored.split("$"); if (k !== "scrypt" || !hash) return false; const want = Buffer.from(hash, "base64"); const got = await scrypt(pw.normalize("NFKC"), Buffer.from(salt, "base64"), { N: +N, r: +r, p: +p, maxmem: P.maxmem }); return got.length === want.length && timingSafeEqual(got, want); }
+export const passwordProblem = (pw: string) => (pw.length < 12 ? "Use at least 12 characters" : pw.length > 200 ? "Use at most 200 characters" : /^(.)\1+$/.test(pw) || /^(password|123456|qwerty)/i.test(pw) ? "This password is too easy to guess" : null);
+let dummy: Promise<string> | null = null;
+export async function login(db: Db, email: string, password: string): Promise<{ token: string; expiresAt: Date; user: AuthUser } | null> {
+  const [u] = await db.select().from(s.users).where(and(eq(s.users.email, email.trim().toLowerCase()), isNull(s.users.deletedAt))); const locked = !!u?.lockedUntil && u.lockedUntil > new Date(); const ok = await verifyPassword(password, u?.passwordHash ?? (await (dummy ??= hashPassword("not-a-real-password")))); // same work for unknown accounts
+  if (!u || !u.isActive || locked || !ok) { if (u && !ok && !locked) await db.update(s.users).set({ failedLogins: sql`case when failed_logins + 1 >= 8 then 0 else failed_logins + 1 end`, lockedUntil: sql`case when failed_logins + 1 >= 8 then now() + interval '15 minutes' else null end` }).where(eq(s.users.id, u.id)); return null; }
+  const token = randomBytes(32).toString("base64url"), expiresAt = new Date(Date.now() + SESSION_DAYS * 864e5); await db.delete(s.sessions).where(lt(s.sessions.expiresAt, new Date())); await db.insert(s.sessions).values({ userId: u.id, tokenHash: sha256(token), expiresAt }); await db.update(s.users).set({ failedLogins: 0, lockedUntil: null, lastLoginAt: new Date() }).where(eq(s.users.id, u.id)); return { token, expiresAt, user: (await userByToken(db, token))! };
+}
+export async function userByToken(db: Db, token: string | undefined | null): Promise<AuthUser | null> {
+  if (!token || token.length > 100) return null; const rows = await db.select({ id: s.users.id, email: s.users.email, name: s.users.name, role: s.roles.name }).from(s.sessions).innerJoin(s.users, eq(s.users.id, s.sessions.userId)).leftJoin(s.userRoles, eq(s.userRoles.userId, s.users.id)).leftJoin(s.roles, eq(s.roles.id, s.userRoles.roleId)).where(and(eq(s.sessions.tokenHash, sha256(token)), gt(s.sessions.expiresAt, new Date()), eq(s.users.isActive, true), isNull(s.users.deletedAt))); if (!rows.length) return null;
+  const role = rows.map((r) => r.role as Role).filter((r) => r in RANK).sort((a, b) => RANK[b] - RANK[a])[0] ?? "viewer"; return { id: rows[0].id, email: rows[0].email, name: rows[0].name, role };
+}
+export const logout = (db: Db, token: string) => db.delete(s.sessions).where(eq(s.sessions.tokenHash, sha256(token)));
+export async function createUser(db: Db, i: { email: string; name: string; password: string; role: Role }) { const bad = passwordProblem(i.password); if (bad) throw new Error(bad); const hash = await hashPassword(i.password); return db.transaction(async (tx) => { const [u] = await tx.insert(s.users).values({ email: i.email.trim().toLowerCase(), name: i.name, passwordHash: hash }).returning(); const [r] = await tx.select().from(s.roles).where(eq(s.roles.name, i.role)); await tx.insert(s.userRoles).values({ userId: u.id, roleId: r.id }); return { id: u.id, email: u.email, name: u.name, role: i.role }; }); }
+/** Constant-time check for the token n8n uses. */
+export function validServiceToken(header: string | null, expected: string | undefined) { if (!expected || expected.length < 32 || !header?.startsWith("Bearer ")) return false; return timingSafeEqual(Buffer.from(sha256(header.slice(7))), Buffer.from(sha256(expected))); }

@@ -1,0 +1,43 @@
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { COMMERCIAL } from "@/config/poi-categories";
+import { NotConfiguredError, spend, type Ctx } from "@/lib/context";
+import { schema as s, type Db } from "@/lib/db/client";
+import type { LocationCriteria } from "@/lib/db/schema";
+import type { LocationFacts } from "@/services/scoring";
+
+/** Finds coordinates for places we only know by name. Ambiguous names stay empty. */
+export async function resolvePlaces(ctx: Ctx, max = 12) {
+  if (!ctx.maps) return { resolved: 0, reason: "Map data is switched off" }; let resolved = 0, tried = 0; const month = new Date(+ctx.now() - 30 * 864e5);
+  for (const table of [s.wilayats, s.geographicAreas] as const) { const rows = await ctx.db.select().from(table as typeof s.wilayats).where(and(isNull(table.lat), or(isNull(table.coordSource), sql`${table.updatedAt} < ${month.toISOString()}::timestamptz`), sql`exists (select 1 from properties p where p.${sql.raw(table === s.wilayats ? "wilayat_id" : "area_id")} = ${table.id} and p.deleted_at is null)`)).limit(max - tried);
+    for (const r of rows) { await ctx.checkCancelled(); tried++; const hit = await spend(ctx, { category: "maps", provider: ctx.maps.name, operation: "find_place", estimate: ctx.maps.costPerRequest }, async () => ({ value: await ctx.maps!.findPlace([r.nameEn, r.nameAr, ...r.altNames].filter(Boolean)) })); await ctx.db.update(table).set(hit ? { lat: hit.lat, lng: hit.lng, coordSource: hit.sourceUrl } : { coordSource: "not found or ambiguous in OpenStreetMap" }).where(eq(table.id, r.id));
+      if (hit) { resolved++; const col = table === s.wilayats ? s.properties.wilayatId : s.properties.areaId; await ctx.db.update(s.properties).set({ lat: hit.lat, lng: hit.lng, coordAccuracy: table === s.wilayats ? "wilayat" : "neighborhood", needsLocation: true }).where(and(eq(col, r.id), table === s.wilayats ? eq(s.properties.coordAccuracy, "none") : inArray(s.properties.coordAccuracy, ["none", "wilayat"]))); } } }
+  await ctx.log(`Found coordinates for ${resolved} of ${tried} places`); return { resolved, tried };
+}
+const FETCH_RADIUS = 5000;
+async function ensurePois(ctx: Ctx, lat: number, lng: number): Promise<boolean> {
+  const fresh = new Date(+ctx.now() - 30 * 864e5).toISOString(); const hit = await ctx.db.execute(sql`select 1 from poi_fetches where created_at > ${fresh}::timestamptz and ST_DWithin(ST_SetSRID(ST_MakePoint(lng,lat),4326)::geography, ST_SetSRID(ST_MakePoint(${lng}::float8,${lat}::float8),4326)::geography, 150) limit 1`); if (hit.rows.length) return true; if (!ctx.maps) return false;
+  const pois = await spend(ctx, { category: "maps", provider: ctx.maps.name, operation: "nearby", estimate: ctx.maps.costPerRequest }, async () => ({ value: await ctx.maps!.nearby(lat, lng, FETCH_RADIUS) }));
+  for (let i = 0; i < pois.length; i += 500) await ctx.db.insert(s.pointsOfInterest).values([...new Map(pois.slice(i, i + 500).map((p) => [p.externalId, p])).values()].map((p) => ({ ...p, provider: ctx.maps!.name, fetchedAt: ctx.now() }))).onConflictDoUpdate({ target: s.pointsOfInterest.externalId, set: { category: sql`excluded.category`, name: sql`excluded.name`, lat: sql`excluded.lat`, lng: sql`excluded.lng`, tags: sql`excluded.tags`, fetchedAt: sql`excluded.fetched_at` } });
+  await ctx.db.insert(s.poiFetches).values({ lat, lng, radiusM: FETCH_RADIUS, provider: ctx.maps.name, count: pois.length, createdAt: ctx.now() }); return true;
+}
+/** Area-level positions only support wide radii: a 500 m count around a town center says nothing about the shop. */
+export async function measure(db: Db, p: { lat: number; lng: number; accuracy: LocationFacts["accuracy"] }, c: LocationCriteria, projectId: string): Promise<LocationFacts> {
+  const none: LocationFacts = { accuracy: p.accuracy, commercialCount1km: null, nearestAnchorM: null, demandCount5km: null, nearestDemandM: null, relevantCount3km: null, competitors3km: null, mappedParking500m: null, transit1km: null }; if (p.accuracy === "none") return none;
+  const pt = sql`ST_SetSRID(ST_MakePoint(${p.lng}::float8,${p.lat}::float8),4326)::geography`; const claimed = new Set([...c.demandCategories, ...c.relevantCategories, ...c.competitorTags]); const commercial = COMMERCIAL.filter((x) => !claimed.has(x)); const arr = (x: string[]) => sql`(${sql.raw(x.length ? x.map((v) => `'${v.replace(/[^a-z0-9_]/g, "")}'`).join(",") : "''")})`;
+  const r = (await db.execute(sql`with n as (select category, ST_Distance(geog, ${pt}) d from points_of_interest where ST_DWithin(geog, ${pt}, ${FETCH_RADIUS})) select count(*)::int total, count(*) filter (where d<=1000 and category in ${arr(commercial)})::int commercial, min(d) filter (where category='mall') anchor, count(*) filter (where category in ${arr(c.demandCategories)})::int demand, min(d) filter (where category in ${arr(c.demandCategories)}) demand_d, count(*) filter (where d<=3000 and category in ${arr(c.relevantCategories)})::int relevant, count(*) filter (where d<=3000 and category in ${arr(c.competitorTags)})::int comp, count(*) filter (where d<=500 and category='parking')::int parking, count(*) filter (where d<=1000 and category in ('bus','post'))::int transit from n`)).rows[0] as Record<string, number | null>;
+  if (!r.total) return none; // nothing mapped here: unknown, not zero
+  const known = (await db.execute(sql`select count(*)::int n from competitors where project_id=${projectId} and kind='competitor' and deleted_at is null and geog is not null and ST_DWithin(geog, ${pt}, 3000)`)).rows[0] as { n: number }; const near = p.accuracy === "exact" || p.accuracy === "street", hood = near || p.accuracy === "neighborhood";
+  return { accuracy: p.accuracy, commercialCount1km: hood ? r.commercial! : null, nearestAnchorM: hood ? (r.anchor ?? FETCH_RADIUS) : null, demandCount5km: r.demand!, nearestDemandM: hood ? (r.demand_d ?? FETCH_RADIUS + 1000) : null, relevantCount3km: hood ? r.relevant! : null, competitors3km: hood ? r.comp! + known.n : null, mappedParking500m: near ? r.parking! : null, transit1km: hood ? r.transit! : null };
+}
+export async function analyzeLocations(ctx: Ctx, limit = 60) {
+  const rows = await ctx.db.select().from(s.properties).where(and(eq(s.properties.needsLocation, true), isNull(s.properties.deletedAt), sql`${s.properties.availability} <> 'expired'`)).orderBy(sql`${s.properties.monthlyRentOmr} asc nulls last`).limit(limit); const projects = await ctx.db.select({ id: s.businessProjects.id, c: s.projectSettings.locationCriteria }).from(s.businessProjects).innerJoin(s.projectSettings, eq(s.projectSettings.projectId, s.businessProjects.id)).where(and(isNull(s.businessProjects.deletedAt), inArray(s.businessProjects.status, ["active", "paused"]))); const out = { analyzed: 0, noPosition: 0, failed: 0 };
+  if (!ctx.maps && rows.some((r) => r.lat != null)) { await ctx.log("Map data is switched off, so locations were not analyzed", {}, "warn"); return out; }
+  for (const p of rows) { await ctx.checkCancelled(); if (p.lat == null || p.lng == null) { out.noPosition++; await ctx.db.update(s.properties).set({ needsLocation: false, needsScoring: true }).where(eq(s.properties.id, p.id)); continue; }
+    try { await ensurePois(ctx, p.lat, p.lng); } catch (e) { if (e instanceof NotConfiguredError) throw e; out.failed++; await ctx.log(`Map data failed: ${(e as Error).message}`, { property: p.id }, "warn"); if (out.failed >= 3) { if (!out.analyzed) throw e; break; } continue; }
+    for (const pr of projects) await storeFacts(ctx, p, pr.id, pr.c); await ctx.db.update(s.properties).set({ needsLocation: false, needsScoring: true }).where(eq(s.properties.id, p.id)); out.analyzed++; }
+  await ctx.log(`Analyzed ${out.analyzed} locations; ${out.noPosition} adverts have no usable position`, out); return out;
+}
+export async function storeFacts(ctx: Pick<Ctx, "db" | "now">, p: { id: string; lat: number | null; lng: number | null; coordAccuracy: string }, projectId: string, c: LocationCriteria) {
+  const acc = p.coordAccuracy as LocationFacts["accuracy"]; const f = await measure(ctx.db, { lat: p.lat ?? 0, lng: p.lng ?? 0, accuracy: p.lat == null ? "none" : acc }, c, projectId); await ctx.db.delete(s.propertyEvidence).where(and(eq(s.propertyEvidence.propertyId, p.id), eq(s.propertyEvidence.projectId, projectId), eq(s.propertyEvidence.key, "location_facts")));
+  await ctx.db.insert(s.propertyEvidence).values({ propertyId: p.id, projectId, key: "location_facts", value: f, grade: acc === "exact" || acc === "street" ? "B" : "C", kind: "map_measurement", sourceLabel: "OpenStreetMap", sourceUrl: p.lat == null ? null : `https://www.openstreetmap.org/#map=15/${p.lat}/${p.lng}`, observedAt: ctx.now() }); return f;
+}
