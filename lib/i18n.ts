@@ -1,6 +1,7 @@
-import { AR } from "./i18n-ar";
+import { AR, AR_PATTERNS } from "./i18n-ar";
 export type Lang = "en" | "ar"; export type T = (en: string, vars?: Record<string, string | number>) => string;
-export const makeT = (lang: Lang): T => (en, vars) => { let s = lang === "ar" ? (AR[en] ?? en) : en; if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v)); return s; };
+const pattern = (en: string) => { for (const [r, ar] of AR_PATTERNS) if (r.test(en)) return en.replace(r, ar); return en; };
+export const makeT = (lang: Lang): T => (en, vars) => { let s = lang === "ar" ? (AR[en] ?? pattern(en)) : en; if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v)); return s; };
 /** Codes stored in the database and their plain wording. */
 export const LABELS: Record<string, string> = {
   shortlist: "Within budget", negotiation: "Negotiation", over_ceiling: "Above ceiling", unknown_rent: "Rent not confirmed", size_mismatch: "In budget, wrong size", excellent: "Excellent opportunity", strong: "Strong opportunity", investigate: "Worth investigating", reserve: "Reserve", low: "Low priority",

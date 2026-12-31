@@ -8,3 +8,6 @@
 @layer base { * { border-color: var(--line); } body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 1.5; } h1 { font-size: 1.5rem; font-weight: 600; line-height: 1.25; } h2 { font-size: 1rem; font-weight: 600; } button, summary { cursor: pointer; } button:disabled { cursor: not-allowed; } :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; } table { font-variant-numeric: tabular-nums; } }
 .num { font-variant-numeric: tabular-nums; unicode-bidi: isolate; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+/* Mixed Arabic and English titles keep the page's alignment. */
+a[dir="auto"], b[dir="auto"], h1[dir="auto"], h3[dir="auto"] { text-align: left; }
+:root[dir="rtl"] :is(a, b, h1, h3)[dir="auto"] { text-align: right; }
