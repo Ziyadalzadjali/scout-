@@ -15,6 +15,7 @@ Updated 31 December 2026. Version 0.1.0.
 | All n8n files match the app and hold no secrets | Included above |
 | Dashboard, 20 pages in English on a desktop and Arabic on a phone | 5 browser tests pass: sign-in, all pages, adding, saving, confirming and rejecting a property, a new project, drafts and budgets |
 | 14 n8n workflows | Imported into n8n 2.49.9. The daily chain ran in order on demo data. Error reporting worked |
+| Map background | Real OpenStreetMap tiles loaded in the map page, in a browser |
 | Docker image, both Compose files, account creation | Built and started here |
 | Backup and restore | A changed database was restored from a backup |
 | Nginx file | `nginx -t` passed, with the IPv6 line removed because the test machine has no IPv6 |
@@ -25,7 +26,7 @@ Updated 31 December 2026. Version 0.1.0.
 | --- | --- |
 | Brave Search, Tavily | A key in `.env`. **Without one there is no live research** |
 | Anthropic, OpenAI, OpenRouter, local models | A key, or a local server. Optional |
-| OpenStreetMap places (Overpass) and map background | Nothing. They were blocked in the build environment, so try them on your laptop |
+| OpenStreetMap places (Overpass) | Nothing. From the build environment, overpass-api.de closed every connection, so try it on your laptop. If it fails there, set `OVERPASS_URL` to another Overpass server |
 | Hostinger server, HTTPS, your existing n8n | Your approval, the domain name and access |
 
 ## Known limitations
