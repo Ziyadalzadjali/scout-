@@ -1,0 +1,3 @@
+import "./globals.css"; import type { Metadata } from "next"; import { cookies } from "next/headers"; import { LangProvider } from "@/components/client"; import { getLang } from "@/lib/session";
+export const metadata: Metadata = { title: { default: "AI Property Scout Oman", template: "%s | AI Property Scout Oman" }, robots: { index: false, follow: false } };
+export default async function Root({ children }: { children: React.ReactNode }) { const lang = await getLang(), dark = (await cookies()).get("theme")?.value === "dark"; return <html lang={lang} dir={lang === "ar" ? "rtl" : "ltr"} className={dark ? "dark" : ""}><body><LangProvider lang={lang}>{children}</LangProvider></body></html>; }

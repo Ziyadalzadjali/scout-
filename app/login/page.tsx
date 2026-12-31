@@ -1,0 +1,2 @@
+import { LoginForm } from "@/features/login"; import { getDb } from "@/lib/db/client"; import { userByToken, SESSION_COOKIE } from "@/lib/auth"; import { cookies } from "next/headers"; import { redirect } from "next/navigation"; export const dynamic = "force-dynamic";
+export default async function Login() { if (await userByToken(getDb(), (await cookies()).get(SESSION_COOKIE)?.value)) redirect("/"); return <LoginForm />; }
