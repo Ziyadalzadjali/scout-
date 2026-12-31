@@ -23,7 +23,8 @@
     "test:integration": "vitest run tests/integration tests/end-to-end",
     "test:ui": "playwright test",
     "predev": "node scripts/copy-map-worker.mjs",
-    "prebuild": "node scripts/copy-map-worker.mjs"
+    "prebuild": "node scripts/copy-map-worker.mjs",
+    "build:tools": "esbuild scripts/migrate.ts scripts/seed.ts scripts/create-user.ts --bundle --platform=node --target=node22 --format=cjs --alias:server-only=./tests/helpers/empty.ts --external:pg-native --outdir=.next/tools --out-extension:.js=.cjs --log-level=warning"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",

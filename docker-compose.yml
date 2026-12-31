@@ -1,0 +1,34 @@
+# Your laptop. For the server, use deployment/docker-compose.production.yml instead.
+name: scout
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment: { POSTGRES_USER: scout, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-scout_dev}", POSTGRES_DB: scout }
+    ports: ["127.0.0.1:${DB_PORT:-5433}:5432"]
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U scout -d scout -h 127.0.0.1"], interval: 5s, timeout: 3s, retries: 30 }
+  setup:
+    build: .
+    image: property-scout:local
+    command: ["sh", "-c", "node tools/migrate.cjs && node tools/seed.cjs"]
+    env_file: [{ path: .env, required: false }]
+    environment: &db { DATABASE_URL: "postgresql://scout:${POSTGRES_PASSWORD:-scout_dev}@db:5432/scout" }
+    healthcheck: { disable: true }
+    depends_on: { db: { condition: service_healthy } }
+  app:
+    image: property-scout:local
+    env_file: [{ path: .env, required: false }]
+    environment: *db
+    ports: ["127.0.0.1:${APP_PORT:-3000}:3000"]
+    networks: { default: { aliases: [scout-app] } }
+    depends_on: { setup: { condition: service_completed_successfully } }
+    restart: unless-stopped
+  # Only for trying the workflows on your laptop: docker compose --profile n8n up -d
+  n8n:
+    image: n8nio/n8n:2.49.9
+    profiles: [n8n]
+    environment: { GENERIC_TIMEZONE: Asia/Muscat, TZ: Asia/Muscat, N8N_DIAGNOSTICS_ENABLED: "false" }
+    ports: ["127.0.0.1:${N8N_PORT:-5679}:5678"]
+    volumes: [n8n:/home/node/.n8n, "./n8n/workflows:/workflows:ro"]
+    restart: unless-stopped
+volumes: { db: {}, n8n: {} }

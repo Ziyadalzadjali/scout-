@@ -1,0 +1,63 @@
+{
+  "type": "object",
+  "properties": {
+    "customerSegments": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "demandCategories": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "relevantCategories": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "competitorTerms": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "infrastructure": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "risks": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "keywordsArabic": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "keywordsEnglish": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "customerSegments",
+    "demandCategories",
+    "relevantCategories",
+    "competitorTerms",
+    "infrastructure",
+    "risks",
+    "keywordsArabic",
+    "keywordsEnglish"
+  ]
+}

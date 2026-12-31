@@ -1,0 +1,608 @@
+{
+  "id": "ScoutWF020000000",
+  "name": "Scout WF02 Property search",
+  "active": false,
+  "nodes": [
+    {
+      "id": "00000000-0000-4000-8000-000000020001",
+      "name": "Read me",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -460,
+        -40
+      ],
+      "parameters": {
+        "content": "## WF02 Property search\nFinds adverts, cleans them, removes duplicates and saves them.\n\n**Before you switch it on**\n1. Create a *Header Auth* credential named **Scout service token**. Name: `Authorization`. Value: `Bearer <INTERNAL_API_TOKEN>`.\n2. Choose it in every node that asks for it.\n3. Check both addresses in **Config**.\n\nAll decisions, limits and budgets are in the app. This workflow only starts steps and waits.",
+        "height": 340,
+        "width": 420
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000020002",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        300
+      ],
+      "executeOnce": true,
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "appUrl",
+              "type": "string",
+              "value": "http://scout-app:3000"
+            },
+            {
+              "id": "a2",
+              "name": "n8nUrl",
+              "type": "string",
+              "value": "http://127.0.0.1:5678"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "notes": "Change these two addresses to match your server",
+      "notesInFlow": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000020003",
+      "name": "Run by hand",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        400
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000020004",
+      "name": "Called by WF01",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        220
+      ],
+      "webhookId": "00000000-0000-4000-8000-000000020005",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "scoutServiceToken",
+          "name": "Scout service token"
+        }
+      },
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "scout-wf02",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000020006",
+      "name": "Start run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "scoutServiceToken",
+          "name": "Scout service token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.appUrl }}/api/internal/workflows/WF02/start",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000020007",
+      "name": "Started?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.data.started }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000020008",
+      "name": "List steps",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "fieldToSplitOut": "data.steps",
+        "options": {
+          "destinationFieldName": "step"
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000020009",
+      "name": "One step at a time",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000020010",
+      "name": "Start step",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        420
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "scoutServiceToken",
+          "name": "Scout service token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.appUrl }}/api/internal/runs/{{ $('Start run').first().json.data.runId }}/steps/{{ $('One step at a time').item.json.step }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000020011",
+      "name": "Short pause",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        420
+      ],
+      "webhookId": "00000000-0000-4000-8000-000000020012",
+      "parameters": {
+        "amount": 2,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000020013",
+      "name": "Wait for step",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        420
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "scoutServiceToken",
+          "name": "Scout service token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Config').first().json.appUrl }}/api/internal/runs/{{ $('Start run').first().json.data.runId }}/steps/{{ $('One step at a time').item.json.step }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 40000
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000020014",
+      "name": "Finished?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        420
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.data.finished }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000020015",
+      "name": "Stopped by user?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.data.stop }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000020016",
+      "name": "Try again?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        560
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.data.retry }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000020017",
+      "name": "Wait before retry",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2420,
+        560
+      ],
+      "webhookId": "00000000-0000-4000-8000-000000020018",
+      "parameters": {
+        "amount": 30,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000020019",
+      "name": "Finish run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2420,
+        120
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "scoutServiceToken",
+          "name": "Scout service token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.appUrl }}/api/internal/runs/{{ $('Start run').first().json.data.runId }}/finish",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run by hand": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Called by WF01": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Start run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start run": {
+      "main": [
+        [
+          {
+            "node": "Started?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Started?": {
+      "main": [
+        [
+          {
+            "node": "List steps",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List steps": {
+      "main": [
+        [
+          {
+            "node": "One step at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One step at a time": {
+      "main": [
+        [
+          {
+            "node": "Finish run",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Start step",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start step": {
+      "main": [
+        [
+          {
+            "node": "Short pause",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Short pause": {
+      "main": [
+        [
+          {
+            "node": "Wait for step",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for step": {
+      "main": [
+        [
+          {
+            "node": "Finished?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finished?": {
+      "main": [
+        [
+          {
+            "node": "Stopped by user?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Try again?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stopped by user?": {
+      "main": [
+        [
+          {
+            "node": "Finish run",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "One step at a time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Try again?": {
+      "main": [
+        [
+          {
+            "node": "Wait before retry",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Short pause",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait before retry": {
+      "main": [
+        [
+          {
+            "node": "Start step",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {
+    "Called by WF01": [
+      {
+        "json": {
+          "body": {
+            "note": "TEST DATA. Not a real event. n8n uses it only when you press Test workflow."
+          }
+        }
+      }
+    ]
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Muscat",
+    "executionTimeout": 3720,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "ScoutWF120000000"
+  },
+  "tags": []
+}

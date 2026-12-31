@@ -69,11 +69,11 @@ export async function registerSource(ctx: Ctx, x: { url: string; name: string; c
 }
 
 export async function executeSearch(ctx: Ctx) {
-  const q = s.searchQueryHistory; const jobs = await ctx.db.select().from(q).where(eq(q.status, "planned")).orderBy(asc(q.createdAt)).limit(200); const match = await loadMatcher(ctx.db); const out = { executed: 0, failed: 0, skipped: 0, results: 0, newListings: 0 }; const touched = new Set(jobs.map((j) => j.executionId)); let stop: string | null = null;
+  const q = s.searchQueryHistory; const jobs = await ctx.db.select().from(q).where(eq(q.status, "planned")).orderBy(asc(q.createdAt)).limit(200); const match = await loadMatcher(ctx.db); const out = { executed: 0, failed: 0, skipped: 0, results: 0, newListings: 0 }; const touched = new Set(jobs.map((j) => j.executionId)); let stop: string | null = null, budget: BudgetExceededError | null = null;
   for (const job of jobs) {
     await ctx.checkCancelled(); const t0 = Date.now(); let results;
     try { results = await webSearch(ctx, job.query); } catch (e) {
-      if (e instanceof BudgetExceededError || e instanceof NotConfiguredError) { stop = e.message; if (e instanceof NotConfiguredError) { await ctx.db.update(q).set({ status: "skipped", error: stop }).where(eq(q.status, "planned")); throw e; } break; }
+      if (e instanceof BudgetExceededError || e instanceof NotConfiguredError) { stop = e.message; if (e instanceof NotConfiguredError) { await ctx.db.update(q).set({ status: "skipped", error: stop }).where(eq(q.status, "planned")); throw e; } budget = e; break; }
       await ctx.db.update(q).set({ status: "failed", error: (e as Error).message, executedAt: ctx.now() }).where(eq(q.id, job.id)); if (job.sourceId) await recordPerformance(ctx, job.sourceId, { attempts: 1 }); out.failed++; if (out.failed >= 5 && out.executed === 0) throw e; continue; }
     let relevant = 0, unique = 0; const cost = ctx.search!.costPerRequest;
     for (const r of results) {
@@ -91,7 +91,7 @@ export async function executeSearch(ctx: Ctx) {
   }
   if (stop) { out.skipped = (await ctx.db.update(q).set({ status: "skipped", error: stop }).where(eq(q.status, "planned")).returning({ id: q.id })).length; await ctx.log(stop, out, "warn"); await notify(ctx.db, { level: "warn", title: "Searching stopped: budget reached", body: stop, href: "/settings", dedupeKey: `budget-search-${dayOf(ctx.now())}` }); }
   for (const id of touched) await ctx.db.update(s.searchExecutions).set({ status: stop ? "stopped_budget" : "done", finishedAt: ctx.now(), executed: sql`(select count(*) from search_query_history h where h.execution_id = ${id} and h.status='done')`, failed: sql`(select count(*) from search_query_history h where h.execution_id = ${id} and h.status='failed')`, results: sql`(select coalesce(sum(results_count),0) from search_query_history h where h.execution_id = ${id})`, newListings: sql`(select coalesce(sum(unique_count),0) from search_query_history h where h.execution_id = ${id})` }).where(eq(s.searchExecutions.id, id));
-  await ctx.log(`Ran ${out.executed} searches and found ${out.newListings} new adverts`, out); return out;
+  await ctx.log(`Ran ${out.executed} searches and found ${out.newListings} new adverts`, out); if (budget && !out.executed) throw budget; return out; // nothing could run, so the step is not reported as done
 }
 /** Reads pages directly, only from sources whose rules were checked and allow it. robots.txt is checked again on each run. */
 export async function collectDirect(ctx: Ctx) {

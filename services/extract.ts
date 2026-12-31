@@ -6,8 +6,8 @@ const NUM = "(\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,3})?|\\d+(?:\\.\\d{1,3})?)";
 const CUR = "(?:omr|o\\.m\\.r\\.?|r\\.?\\s?o\\.?(?![a-z])|rials?|riyals?|ر\\.?\\s?ع\\.?|ريالات|ريالا|ريال(?:\\s*عماني)?)";
 const toNum = (s: string) => Number(s.replace(/,/g, ""));
 const PERIODS: [Period, RegExp][] = [
-  ["semiannual", /(every|per)\s*(6|six)\s*months|semi[- ]?annual|نصف سنوي|كل ستة اشهر|كل 6 اشهر/i],
-  ["quarterly", /quarterly|per quarter|every\s*(3|three)\s*months|ربع سنوي|كل ثلاثه? اشهر|كل 3 اشهر/i],
+  ["semiannual", /(every|per)\s*(6|six)\s*months|semi[- ]?annual|نصف سنوي|كل ست[هة] اشهر|كل 6 اشهر/i],
+  ["quarterly", /quarterly|per quarter|every\s*(3|three)\s*months|ربع سنوي|كل ثلاث[هة]? اشهر|كل 3 اشهر/i],
   ["monthly", /monthly|per month|\/\s*(month|mo)\b|\bp\.?m\.?\b|a month|شهري|بالشهر|في الشهر|للشهر|\/\s*شهر/i],
   ["yearly", /yearly|annual(ly)?|per (year|annum)|\/\s*(year|yr)\b|\bp\.?a\.?\b|a year|سنوي|بالسنه|بالسنة|في السنه|في السنة|\/\s*سنه/i],
   ["weekly", /weekly|per week|\/\s*week|اسبوعي/i],
@@ -31,7 +31,8 @@ export function extractPrice(text: string): PriceFacts {
   if (!hits.length) return { amount: null, currency: null, period: null, ambiguous: false };
   const near = (h: { at: number; end: number }) => t.slice(Math.max(0, h.at - 28), h.end + 28);
   const ancillary = /deposit|insurance|commission|electric|service|تامين|تأمين|عموله|عمولة|كهرباء|خدمات/i;
-  const rents = hits.filter((h) => !ancillary.test(t.slice(Math.max(0, h.at - 22), h.at)));
+  // Only words since the last number or sentence break describe this price.
+  const rents = hits.filter((h) => !ancillary.test(t.slice(Math.max(0, h.at - 22), h.at).split(/[\d.,;\n،؛]/).pop()!));
   const pool = rents.length ? rents : []; if (!pool.length) return { amount: null, currency: null, period: null, ambiguous: false };
   const withPeriod = pool.filter((h) => detectPeriod(near(h))); const pick = (withPeriod[0] ?? pool.sort((a, b) => a.at - b.at)[0]);
   // One price in the text: a period stated anywhere in it applies. Several prices: only trust wording next to the price.

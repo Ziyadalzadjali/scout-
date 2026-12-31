@@ -7,7 +7,6 @@ const schema = z.object({
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(50).default(8),
   APP_URL: z.string().url().default("http://localhost:3000"),
   INTERNAL_API_TOKEN: opt,
-  N8N_WEBHOOK_BASE: opt, N8N_WEBHOOK_TOKEN: opt,
   SCOUT_DEMO_MODE: bool,
   TRUST_PROXY: bool,
   SEARCH_PROVIDER: z.enum(["auto", "brave", "tavily", "none"]).default("auto"),
@@ -19,7 +18,6 @@ const schema = z.object({
   LOCAL_AI_BASE_URL: opt,
   OVERPASS_URL: z.string().url().default("https://overpass-api.de/api/interpreter"),
   MAPS_ENABLED: z.enum(["true", "false"]).default("true").transform((v) => v === "true"),
-  GOOGLE_PLACES_API_KEY: opt,
   HTTP_USER_AGENT: z.string().default("PropertyScoutBot/0.1 (commercial property research; respects robots.txt)"),
   NEXT_PUBLIC_MAP_TILE_URL: z.string().default("https://tile.openstreetmap.org/{z}/{x}/{y}.png"),
 });
